@@ -8,6 +8,7 @@ _CPack_Packages/
 *.zip
 .vagrant/
 .watcom/
+.dos_watcom_matrix/
 
 # Forbidden C Sources and Headers in busybox-windows
 # (All C polyfills belong in ../auto-win-msvc; BusyBox changes belong in patches/)
@@ -33,3 +34,4 @@ __pycache__/
 .idea/
 *.suo
 *.sln
+.DS_Store

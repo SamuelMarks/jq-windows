@@ -26,6 +26,9 @@ on:
 permissions:
   contents: write
 
+env:
+  msdos_testing: true
+
 jobs:
   qa:
     runs-on: ubuntu-latest
@@ -37,7 +40,7 @@ jobs:
         uses: actions/checkout@master
         with:
           repository: SamuelMarks/auto-win-msvc
-          ref: e12ccc1e1657eb8d230d7c9d0e9d5ae4f8072326
+          ref: master
           path: auto-win-msvc
 
       - name: Setup Python
@@ -57,7 +60,7 @@ jobs:
           interrogate --fail-under=100 -vv scripts tests
           mypy --strict scripts tests
           pytest --cov=scripts --cov=tests --cov-branch --cov-fail-under=100
-          pre-commit run --all-files
+          SKIP=build-msdos,test-msdos pre-commit run --all-files
 
   build:
     runs-on: windows-latest
@@ -71,7 +74,7 @@ jobs:
         uses: actions/checkout@master
         with:
           repository: SamuelMarks/auto-win-msvc
-          ref: e12ccc1e1657eb8d230d7c9d0e9d5ae4f8072326
+          ref: master
           path: auto-win-msvc
 
       - name: Setup Python
@@ -112,7 +115,7 @@ jobs:
           interrogate --fail-under=100 -vv scripts tests
           mypy --strict scripts tests
           pytest --no-cov
-          $env:SKIP = "pytest-coverage,test-coverage-shield"
+          $env:SKIP = "pytest-coverage,test-coverage-shield,build-msdos,test-msdos"
           pre-commit run --all-files
 
       - name: Install NSIS
@@ -192,7 +195,7 @@ jobs:
         uses: actions/checkout@master
         with:
           repository: SamuelMarks/auto-win-msvc
-          ref: e12ccc1e1657eb8d230d7c9d0e9d5ae4f8072326
+          ref: master
           path: auto-win-msvc
 
       - name: Setup Python
@@ -301,3 +304,70 @@ jobs:
             build_dos/jq-*-msdos-2.0.zip
             build_dos/jq-*-msdos-4.0.zip
           generate_release_notes: true
+
+  msdos-test:
+    name: MS-DOS ${{ matrix.dos_version }} (OpenWatcom v2 I386 + QEMU CTest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        dos_version:
+          - '4.0'
+          - '2.0'
+          - '1.25'
+    steps:
+      - name: Checkout jq-windows
+        uses: actions/checkout@master
+
+      - name: Checkout auto-win-msvc
+        uses: actions/checkout@master
+        with:
+          repository: SamuelMarks/auto-win-msvc
+          ref: master
+          path: auto-win-msvc
+
+      - name: Setup Python
+        uses: actions/setup-python@master
+        with:
+          python-version: '3.12'
+
+      - name: Install QEMU, mtools, nasm, and DOS build dependencies
+        run: |
+          sudo apt-get update -yq
+          sudo apt-get install -yq --no-install-recommends \
+            qemu-system-x86 \
+            qemu-utils \
+            mtools \
+            dosfstools \
+            nasm \
+            unzip \
+            xz-utils \
+            ruby \
+            cmake \
+            curl \
+            ca-certificates
+
+      - name: Clone c-ci and Bento MS-DOS / FreeDOS builder
+        run: |
+          git clone --depth 1 https://github.com/SamuelMarks/c-ci.git "$RUNNER_TEMP/c-ci"
+          git clone --depth 1 https://github.com/SamuelMarks/bento.git "$RUNNER_TEMP/bento"
+
+      - name: Cache OpenWatcom v2 toolchain & Bento DOS disk images
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ runner.temp }}/c-ci/vagrant/freedos/.watcom
+            ${{ runner.temp }}/bento/builds
+          key: msdos-openwatcom-bento-v2-${{ runner.os }}-${{ matrix.dos_version }}
+          restore-keys: |
+            msdos-openwatcom-bento-v2-${{ runner.os }}-
+
+      - name: Cross-compile with OpenWatcom v2 and execute CTest inside MS-DOS ${{ matrix.dos_version }} QEMU VM
+        run: |
+          sh "$RUNNER_TEMP/c-ci/run_dos_watcom_matrix.sh" \
+            --mode standalone \
+            --os "msdos:${{ matrix.dos_version }}" \
+            --arch "I386" \
+            --bento-dir "$RUNNER_TEMP/bento" \
+            --project "$GITHUB_WORKSPACE"
