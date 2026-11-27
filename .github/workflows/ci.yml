@@ -349,25 +349,51 @@ jobs:
             ca-certificates
 
       - name: Clone c-ci and Bento MS-DOS / FreeDOS builder
+        shell: bash
         run: |
-          git clone --depth 1 https://github.com/SamuelMarks/c-ci.git "$RUNNER_TEMP/c-ci"
-          git clone --depth 1 https://github.com/SamuelMarks/bento.git "$RUNNER_TEMP/bento"
+          set -e
+          rm -rf "$RUNNER_TEMP/c-ci" "$RUNNER_TEMP/bento"
+          git clone --depth 1 --branch master https://github.com/SamuelMarks/c-ci.git "$RUNNER_TEMP/c-ci"
 
-      - name: Cache OpenWatcom v2 toolchain & Bento DOS disk images
+          cloned_bento=0
+          for ref_cand in "multi-os-qemu-aarch64" "dos" "main"; do
+            if git clone --depth 1 --branch "$ref_cand" https://github.com/SamuelMarks/bento.git "$RUNNER_TEMP/bento" 2>/dev/null; then
+              if [ -f "$RUNNER_TEMP/bento/msdos-builder.sh" ]; then
+                cloned_bento=1
+                break
+              fi
+              rm -rf "$RUNNER_TEMP/bento"
+            fi
+          done
+          if [ "$cloned_bento" -ne 1 ]; then
+            echo "Error: Failed to locate msdos-builder.sh in SamuelMarks/bento" >&2
+            exit 1
+          fi
+
+          bento_sha="$(git -C "$RUNNER_TEMP/bento" rev-parse HEAD)"
+          echo "BENTO_HEAD_SHA=${bento_sha}" >> "$GITHUB_ENV"
+
+      - name: Cache OpenWatcom v2 Toolchain
         uses: actions/cache@v6
         with:
-          path: |
-            ${{ runner.temp }}/c-ci/vagrant/freedos/.watcom
-            ${{ runner.temp }}/bento/builds
-          key: msdos-openwatcom-bento-v2-${{ runner.os }}-${{ matrix.dos_version }}
-          restore-keys: |
-            msdos-openwatcom-bento-v2-${{ runner.os }}-
+          path: ${{ runner.temp }}/watcom-cache
+          key: c-ci-openwatcom-v2-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Cache Bento DOS Base Images & Compiled Stages
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/bento/builds
+          key: bento-dos-builds-v2-${{ runner.os }}-msdos-${{ matrix.dos_version }}-${{ env.BENTO_HEAD_SHA }}
 
       - name: Cross-compile with OpenWatcom v2 and execute CTest inside MS-DOS ${{ matrix.dos_version }} QEMU VM
+        env:
+          BENTO_DIR: ${{ runner.temp }}/bento
+          DOS_WATCOM_ROOT: ${{ runner.temp }}/watcom-cache
+          DOS_WORK_DIR: ${{ runner.temp }}/dos-work-msdos-${{ matrix.dos_version }}
         run: |
           sh "$RUNNER_TEMP/c-ci/run_dos_watcom_matrix.sh" \
             --mode standalone \
-            --os "msdos:${{ matrix.dos_version }}" \
+            --os "msdos-${{ matrix.dos_version }}" \
             --arch "I386" \
             --bento-dir "$RUNNER_TEMP/bento" \
             --project "$GITHUB_WORKSPACE"

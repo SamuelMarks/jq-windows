@@ -23,6 +23,18 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin" AND CMAKE_SYSTEM_NAME MATCHES "^(Win
     set(CMAKE_OSX_ARCHITECTURES "")
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "DOS" AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "I86")
+    if(NOT DEFINED CMAKE_SYSTEM_PROCESSOR OR CMAKE_SYSTEM_PROCESSOR STREQUAL "")
+        set(CMAKE_SYSTEM_PROCESSOR "I386")
+    endif()
+    if(NOT DEFINED CMAKE_C_COMPILER)
+        find_program(_jq_wcl386 NAMES wcl386)
+        if(_jq_wcl386)
+            set(CMAKE_C_COMPILER "${_jq_wcl386}")
+        endif()
+    endif()
+endif()
+
 project(jq-windows VERSION 1.8.2 LANGUAGES C)
 
 include(FetchContent)
@@ -96,7 +108,7 @@ endif()
 # -----------------------------------------------------------------------------
 # 2. Load auto-win-msvc Compatibility Layer
 # -----------------------------------------------------------------------------
-if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC)
+if(NOT FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/auto-win-msvc/CMakeLists.txt")
         get_filename_component(_awm_dir "${CMAKE_CURRENT_SOURCE_DIR}/auto-win-msvc" ABSOLUTE)
         set(FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC "${_awm_dir}" CACHE PATH "Path to local auto-win-msvc checkout")
@@ -104,8 +116,16 @@ if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC)
         get_filename_component(_awm_dir "${CMAKE_CURRENT_SOURCE_DIR}/../auto-win-msvc" ABSOLUTE)
         set(FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC "${_awm_dir}" CACHE PATH "Path to local auto-win-msvc checkout")
     endif()
+elseif(NOT IS_ABSOLUTE "${FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC}")
+    get_filename_component(
+        _awm_dir
+        "${FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC}"
+        ABSOLUTE
+        BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    set(FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC "${_awm_dir}" CACHE PATH "Path to local auto-win-msvc checkout" FORCE)
 endif()
-if(DEFINED FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC AND NOT DEFINED FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC)
+if(FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC AND NOT FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC)
     set(FETCHCONTENT_SOURCE_DIR_AUTO-WIN-MSVC "${FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC}" CACHE PATH "Path to local auto-win-msvc checkout")
 endif()
 
@@ -119,6 +139,7 @@ FetchContent_Declare(
     auto_win_msvc
     GIT_REPOSITORY https://github.com/SamuelMarks/auto-win-msvc.git
     GIT_TAG        master
+    GIT_REMOTE_UPDATE_STRATEGY CHECKOUT
     ${_jq_fc_exclude}
     ${_jq_awm_subdir_args}
 )
