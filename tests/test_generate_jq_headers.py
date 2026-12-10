@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts import ErrorCode, HeaderGenerationError, JqWindowsError
 from scripts.generate_jq_headers import (
     format_hex_byte_lines,
     generate_jq_build_files,
@@ -27,7 +28,7 @@ def test_generate_jq_build_files_and_cli(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Verify header generation, CLI argument parsing, error paths, and ``__main__`` execution.
+    """Verify header generation, CLI argument parsing, typed errors, and ``__main__`` execution.
 
     Args:
         tmp_path: Pytest temporary directory fixture.
@@ -53,9 +54,19 @@ def test_generate_jq_build_files_and_cli(
     assert (out_dir / "builtin.inc").is_file()
     assert (out_dir / "src" / "builtin.inc").is_file()
 
+    config_h = (out_dir / "config.h").read_text(encoding="utf-8")
+    assert "#undef HAVE_MEMMEM" in config_h
+    assert "#define HAVE_TIMEGM 1" in config_h
+    assert "#ifndef __WATCOMC__" in config_h
+    assert "#ifndef __WATCOMC__\n#define HAVE_ISATTY 1\n#endif" in config_h
+    assert "#undef WIN32" in config_h
+
     missing_path = tmp_path / "missing.jq"
-    with pytest.raises(FileNotFoundError, match="builtin.jq not found"):
+    with pytest.raises(HeaderGenerationError, match="builtin.jq not found") as exc_err:
         generate_jq_build_files(missing_path, out_dir)
+    assert isinstance(exc_err.value, JqWindowsError)
+    assert exc_err.value.code == ErrorCode.BUILTIN_JQ_NOT_FOUND
+    assert "missing.jq" in exc_err.value.message
 
     rc_err = main(["--builtin-jq", str(missing_path), "--out-dir", str(out_dir)])
     assert rc_err == 1

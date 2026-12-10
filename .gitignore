@@ -3,15 +3,19 @@ auto-win-msvc/
 
 # Build and Output Directories
 build*/
+build_*
 _CPack_Packages/
 *.msi
 *.zip
+.vagrant
 .vagrant/
+.watcom
 .watcom/
 .dos_watcom_matrix/
+TODO_PLAN.md
 
-# Forbidden C Sources and Headers in busybox-windows
-# (All C polyfills belong in ../auto-win-msvc; BusyBox changes belong in patches/)
+# Forbidden C Sources and Headers in jq-windows
+# (All C polyfills and CST transformations belong in ../auto-win-msvc and cdd-c)
 *.c
 *.h
 *.h.in

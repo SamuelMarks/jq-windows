@@ -22,9 +22,9 @@ repos:
       - id: check-case-conflict
       - id: check-merge-conflict
       - id: end-of-file-fixer
-        exclude: '(?i)(\.(cmd|bat|ps1|patch|diff)$)'
+        exclude: '(?i)(\.(cmd|bat|ps1)$)'
       - id: trailing-whitespace
-        exclude: '(?i)(\.(cmd|bat|ps1|patch|diff)$)'
+        exclude: '(?i)(\.(cmd|bat|ps1)$)'
 
   - repo: local
     hooks:
@@ -33,6 +33,19 @@ repos:
         language: fail
         entry: "Direct .c/.h files are forbidden in jq-windows; use ../auto-win-msvc."
         files: '(?i)\.(c|h|h\.in)$'
+
+      - id: forbid-patch-and-diff-files
+        name: Forbid .patch and .diff files in jq-windows
+        language: fail
+        entry: "Patch and diff files are forbidden in jq-windows; use ../auto-win-msvc and cdd-c-transform."
+        files: '(?i)\.(patch|diff)$'
+
+      - id: forbid-cmake-patch-commands
+        name: Reject apply_patches and PATCH_COMMAND in CMake files
+        entry: python3 -m scripts.verify_upstream_immutability --repo-root .
+        language: system
+        pass_filenames: false
+        always_run: true
 
       - id: ruff-check
         name: Ruff Linter (D, DOC, ANN, B, E, F, I, UP, W)

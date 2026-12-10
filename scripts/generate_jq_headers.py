@@ -8,6 +8,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from scripts.errors import ErrorCode, HeaderGenerationError
+
 
 def format_hex_byte_lines(raw_bytes: bytes, bytes_per_line: int = 16) -> str:
     """Format raw bytes as a newline-separated C hex byte initializer sequence.
@@ -36,10 +38,13 @@ def generate_jq_build_files(builtin_jq_path: Path, out_dir: Path, version: str =
         version: Semantic version string for ``JQ_VERSION``.
 
     Raises:
-        FileNotFoundError: If ``builtin_jq_path`` does not exist.
+        HeaderGenerationError: If ``builtin_jq_path`` does not exist.
     """
     if not builtin_jq_path.is_file():
-        raise FileNotFoundError(f"builtin.jq not found: {builtin_jq_path}")
+        raise HeaderGenerationError(
+            ErrorCode.BUILTIN_JQ_NOT_FOUND,
+            f"builtin.jq not found: {builtin_jq_path}",
+        )
 
     dq = chr(34)
     nl = chr(10)
@@ -59,8 +64,12 @@ def generate_jq_build_files(builtin_jq_path: Path, out_dir: Path, version: str =
             "/* Generated config.h for jq via auto-win-msvc */",
             "#ifndef JQ_AUTO_WIN_MSVC_CONFIG_H",
             "#define JQ_AUTO_WIN_MSVC_CONFIG_H",
+            "#if defined(_MSC_VER) && defined(WIN32)",
+            "#undef WIN32",
+            "#endif",
             f"#define JQ_VERSION {dq}{version}{dq}",
             "#undef HAVE_MEMMEM",
+            "#define HAVE_TIMEGM 1",
             "#define HAVE_STRPTIME 1",
             "#define HAVE_STRFTIME 1",
             "#define HAVE_GMTIME 1",
@@ -68,7 +77,9 @@ def generate_jq_build_files(builtin_jq_path: Path, out_dir: Path, version: str =
             "#define HAVE_LOCALTIME 1",
             "#define HAVE_LOCALTIME_R 1",
             "#define HAVE_GETTIMEOFDAY 1",
+            "#ifndef __WATCOMC__",
             "#define HAVE_ISATTY 1",
+            "#endif",
             "#define HAVE_SETENV 1",
             "#define HAVE_SETLOCALE 1",
             "#define HAVE_ATEXIT 1",
@@ -116,12 +127,14 @@ def generate_jq_build_files(builtin_jq_path: Path, out_dir: Path, version: str =
             "#define HAVE_MODF 1",
             "#define HAVE_NEARBYINT 1",
             "#define HAVE_NEXTAFTER 1",
+            "#ifndef __WATCOMC__",
             "#define HAVE_NEXTTOWARD 1",
+            "#define HAVE_SCALBLN 1",
+            "#endif",
             "#define HAVE_POW 1",
             "#define HAVE_REMAINDER 1",
             "#define HAVE_RINT 1",
             "#define HAVE_ROUND 1",
-            "#define HAVE_SCALBLN 1",
             "#define HAVE_SCALBN 1",
             "#define HAVE_SIN 1",
             "#define HAVE_SINH 1",
@@ -187,7 +200,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parse_args(argv)
     try:
         generate_jq_build_files(args.builtin_jq, args.out_dir, args.version)
-    except FileNotFoundError as exc:
+    except HeaderGenerationError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
     return 0

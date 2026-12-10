@@ -15,6 +15,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from scripts.errors import CoverageShieldError, ErrorCode
+
 DOC_BADGE_ALT = "Doc Coverage"
 TEST_BADGE_ALT = "Test Coverage"
 
@@ -88,7 +90,7 @@ def compute_doc_coverage(repo_root: Path) -> float:
         Docstring coverage percentage between 0.0 and 100.0.
 
     Raises:
-        RuntimeError: If ``interrogate`` fails or its output cannot be parsed.
+        CoverageShieldError: If ``interrogate`` fails or its output cannot be parsed.
     """
     nl = chr(10)
     result = subprocess.run(
@@ -109,7 +111,10 @@ def compute_doc_coverage(repo_root: Path) -> float:
     combined = f"{result.stdout}{nl}{result.stderr}"
     match = DOC_RESULT_RE.search(combined)
     if match is None:
-        raise RuntimeError(f"Unable to parse interrogate output: {combined.strip()}")
+        raise CoverageShieldError(
+            ErrorCode.DOC_COVERAGE_PARSE_ERROR,
+            f"Unable to parse interrogate output: {combined.strip()}",
+        )
     return float(match.group(1))
 
 
@@ -126,7 +131,7 @@ def compute_test_coverage(repo_root: Path) -> float:
         Test coverage percentage between 0.0 and 100.0.
 
     Raises:
-        RuntimeError: If coverage calculation fails or output cannot be parsed.
+        CoverageShieldError: If coverage calculation fails or output cannot be parsed.
     """
     nl = chr(10)
     cov_file = repo_root / ".coverage"
@@ -161,7 +166,10 @@ def compute_test_coverage(repo_root: Path) -> float:
     combined = f"{pytest_res.stdout}{nl}{pytest_res.stderr}"
     match = COV_TOTAL_RE.search(combined)
     if match is None:
-        raise RuntimeError(f"Unable to parse coverage output: {combined.strip()}")
+        raise CoverageShieldError(
+            ErrorCode.TEST_COVERAGE_PARSE_ERROR,
+            f"Unable to parse coverage output: {combined.strip()}",
+        )
     return float(match.group(1))
 
 
@@ -225,6 +233,28 @@ def update_or_insert_shield(
     return updated, updated != readme_text
 
 
+def resolve_readme_path(repo_root: Path, readme_arg: Path) -> Path:
+    """Resolve and validate the target ``README.md`` file path.
+
+    Args:
+        repo_root: Root directory of the repository.
+        readme_arg: Relative or absolute ``README.md`` path argument.
+
+    Returns:
+        Validated ``Path`` pointing to an existing ``README.md`` file.
+
+    Raises:
+        CoverageShieldError: If the resolved ``README.md`` file does not exist.
+    """
+    readme_path = readme_arg if readme_arg.is_absolute() else (repo_root / readme_arg)
+    if not readme_path.is_file():
+        raise CoverageShieldError(
+            ErrorCode.README_NOT_FOUND,
+            f"README file not found: {readme_path}",
+        )
+    return readme_path
+
+
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     """Parse command-line arguments for the coverage shield updater.
 
@@ -277,19 +307,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.repo_root is not None
         else Path(__file__).resolve().parent.parent
     )
-    readme_path: Path = args.readme if args.readme.is_absolute() else (repo_root / args.readme)
-
-    if not readme_path.is_file():
-        print(f"Error: README file not found: {readme_path}", file=sys.stderr)
-        return 1
 
     run_doc = args.doc or not (args.doc or args.test)
     run_test = args.test or not (args.doc or args.test)
 
-    content = readme_path.read_text(encoding="utf-8")
-    modified = False
-
     try:
+        readme_path = resolve_readme_path(repo_root, args.readme)
+        content = readme_path.read_text(encoding="utf-8")
+        modified = False
+
         if run_doc:
             doc_pct = compute_doc_coverage(repo_root)
             content, changed = update_or_insert_shield(
@@ -302,7 +328,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 content, TEST_BADGE_ALT, TEST_BADGE_LABEL, test_pct
             )
             modified = modified or changed
-    except RuntimeError as exc:
+    except CoverageShieldError as exc:
         print(f"Error computing coverage: {exc}", file=sys.stderr)
         return 1
 

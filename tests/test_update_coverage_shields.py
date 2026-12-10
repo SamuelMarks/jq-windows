@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from scripts.errors import CoverageShieldError, ErrorCode
 from scripts.update_coverage_shields import (
     DOC_BADGE_ALT,
     DOC_BADGE_LABEL,
@@ -49,7 +50,6 @@ def test_get_shield_color_and_format_percentage() -> None:
 def test_update_or_insert_shield_branches() -> None:
     """Verify shield insertion and update across Markdown heading styles."""
     nl = chr(10)
-    # 1. Existing badges block: inserts after the last badge
     readme_with_badges = nl.join(
         [
             "Title",
@@ -71,17 +71,14 @@ def test_update_or_insert_shield_branches() -> None:
     )
     assert updated1.endswith(nl)
 
-    # 2. Updating an already up-to-date badge returns changed=False
     updated2, changed2 = update_or_insert_shield(updated1, DOC_BADGE_ALT, DOC_BADGE_LABEL, 100.0)
     assert changed2 is False
     assert updated2 == updated1
 
-    # 3. Updating an existing badge with a new percentage returns changed=True
     updated3, changed3 = update_or_insert_shield(updated1, DOC_BADGE_ALT, DOC_BADGE_LABEL, 85.4)
     assert changed3 is True
     assert "85.4%25-yellowgreen" in updated3
 
-    # 4. Setext heading without existing badges and without trailing newline
     setext_readme = f"Project{nl}======={nl}Hello"
     updated4, changed4 = update_or_insert_shield(
         setext_readme, TEST_BADGE_ALT, TEST_BADGE_LABEL, 100.0
@@ -90,7 +87,6 @@ def test_update_or_insert_shield_branches() -> None:
     assert not updated4.endswith(nl)
     assert updated4.splitlines()[2].startswith("![Test Coverage]")
 
-    # 5. ATX (#) heading without existing badges
     atx_readme = f"# Project{nl}Hello{nl}"
     updated5, changed5 = update_or_insert_shield(
         atx_readme, TEST_BADGE_ALT, TEST_BADGE_LABEL, 100.0
@@ -98,7 +94,6 @@ def test_update_or_insert_shield_branches() -> None:
     assert changed5 is True
     assert updated5.splitlines()[1].startswith("![Test Coverage]")
 
-    # 6. Plain text without headings or badges
     plain_readme = f"Plain text only{nl}"
     updated6, changed6 = update_or_insert_shield(
         plain_readme, DOC_BADGE_ALT, DOC_BADGE_LABEL, 100.0
@@ -119,7 +114,6 @@ def test_compute_doc_and_test_coverage(
     """
     nl = chr(10)
 
-    # Doc coverage success
     def fake_interrogate_ok(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         """Return a simulated successful interrogate CompletedProcess.
 
@@ -136,7 +130,6 @@ def test_compute_doc_and_test_coverage(
     monkeypatch.setattr(subprocess, "run", fake_interrogate_ok)
     assert compute_doc_coverage(tmp_path) == 100.0
 
-    # Doc coverage parse error
     def fake_interrogate_bad(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         """Return a simulated malformed interrogate CompletedProcess.
 
@@ -151,10 +144,10 @@ def test_compute_doc_and_test_coverage(
         )
 
     monkeypatch.setattr(subprocess, "run", fake_interrogate_bad)
-    with pytest.raises(RuntimeError, match="Unable to parse interrogate output"):
+    with pytest.raises(CoverageShieldError, match="Unable to parse interrogate output") as doc_exc:
         compute_doc_coverage(tmp_path)
+    assert doc_exc.value.code == ErrorCode.DOC_COVERAGE_PARSE_ERROR
 
-    # Test coverage from existing .coverage file via `coverage report`
     cov_file = tmp_path / ".coverage"
     cov_file.write_text("dummy", encoding="utf-8")
 
@@ -174,7 +167,6 @@ def test_compute_doc_and_test_coverage(
     monkeypatch.setattr(subprocess, "run", fake_cov_report_ok)
     assert compute_test_coverage(tmp_path) == 100.0
 
-    # Fallback when .coverage exists and coverage report returns 0 without TOTAL
     calls: list[list[str]] = []
 
     def fake_cov_then_pytest(
@@ -204,7 +196,6 @@ def test_compute_doc_and_test_coverage(
     assert compute_test_coverage(tmp_path) == 97.5
     assert len(calls) == 2
 
-    # Fallback when .coverage exists and coverage report fails (returncode != 0)
     def fake_cov_fail_then_pytest(
         cmd: list[str], *_args: object, **_kwargs: object
     ) -> subprocess.CompletedProcess[str]:
@@ -228,7 +219,6 @@ def test_compute_doc_and_test_coverage(
     monkeypatch.setattr(subprocess, "run", fake_cov_fail_then_pytest)
     assert compute_test_coverage(tmp_path) == 100.0
 
-    # Test coverage when .coverage does not exist and pytest output cannot be parsed
     cov_file.unlink()
 
     def fake_pytest_bad(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -242,8 +232,9 @@ def test_compute_doc_and_test_coverage(
         )
 
     monkeypatch.setattr(subprocess, "run", fake_pytest_bad)
-    with pytest.raises(RuntimeError, match="Unable to parse coverage output"):
+    with pytest.raises(CoverageShieldError, match="Unable to parse coverage output") as cov_exc:
         compute_test_coverage(tmp_path)
+    assert cov_exc.value.code == ErrorCode.TEST_COVERAGE_PARSE_ERROR
 
 
 def test_cli_main_and_entry_point(
@@ -264,7 +255,6 @@ def test_cli_main_and_entry_point(
     assert parsed.test is False
     assert parsed.readme == Path("README.md")
 
-    # Missing README file returns 1
     rc_missing = main(["--repo-root", str(tmp_path), "--readme", "MISSING.md"])
     assert rc_missing == 1
     assert "README file not found" in capsys.readouterr().err
@@ -273,8 +263,8 @@ def test_cli_main_and_entry_point(
     readme.write_text(
         nl.join(
             [
-                "BusyBox Windows",
-                "===============",
+                "jq Windows",
+                "==========",
                 "",
                 "[![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://example.com)",
                 "",
@@ -288,36 +278,31 @@ def test_cli_main_and_entry_point(
     monkeypatch.setattr("scripts.update_coverage_shields.compute_doc_coverage", lambda _r: 100.0)
     monkeypatch.setattr("scripts.update_coverage_shields.compute_test_coverage", lambda _r: 100.0)
 
-    # Update both badges (default when neither --doc nor --test is passed)
     rc_both = main(["--repo-root", str(tmp_path), "--readme", str(readme)])
     assert rc_both == 0
     text_after = readme.read_text(encoding="utf-8")
     assert "![Doc Coverage]" in text_after
     assert "![Test Coverage]" in text_after
 
-    # Second run when already up-to-date does not rewrite file
     rc_noop = main(["--repo-root", str(tmp_path)])
     assert rc_noop == 0
 
-    # Run with --doc only (run_test is False) and --test only (run_doc is False)
     assert main(["--repo-root", str(tmp_path), "--doc"]) == 0
     assert main(["--repo-root", str(tmp_path), "--test"]) == 0
 
-    # RuntimeError during coverage computation returns 1
     def raise_err(_r: Path) -> float:
-        """Raise a simulated RuntimeError during coverage calculation.
+        """Raise a simulated CoverageShieldError during coverage calculation.
 
         Raises:
-            RuntimeError: Always raised to test error handling.
+            CoverageShieldError: Always raised to test error handling.
         """
-        raise RuntimeError("simulated failure")
+        raise CoverageShieldError(ErrorCode.DOC_COVERAGE_PARSE_ERROR, "simulated failure")
 
     monkeypatch.setattr("scripts.update_coverage_shields.compute_doc_coverage", raise_err)
     rc_err = main(["--repo-root", str(tmp_path), "--doc"])
     assert rc_err == 1
-    assert "Error computing coverage: simulated failure" in capsys.readouterr().err
+    assert "simulated failure" in capsys.readouterr().err
 
-    # __main__ execution with missing readme exits with code 1
     old_argv = sys.argv
     sys.argv = [
         "update_coverage_shields.py",
