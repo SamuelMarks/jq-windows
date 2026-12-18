@@ -141,8 +141,8 @@ endif()
 FetchContent_Declare(
     auto_win_msvc
     GIT_REPOSITORY https://github.com/SamuelMarks/auto-win-msvc.git
-    GIT_TAG        7c663269c7d511fc4a0f3e33bd6a20d6fde66a55
-    GIT_REMOTE_UPDATE_STRATEGY CHECKOUT
+    GIT_TAG        master
+    GIT_SUBMODULES ""
     ${_jq_fc_exclude}
 )
 FetchContent_MakeAvailable(auto_win_msvc)

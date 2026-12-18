@@ -6,7 +6,6 @@ import re
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-CERTIFIED_AUTO_WIN_MSVC_SHA = "7c663269c7d511fc4a0f3e33bd6a20d6fde66a55"
 
 
 def test_ci_workflow_msdos_and_zero_patch_hygiene() -> None:
@@ -34,13 +33,13 @@ def test_ci_workflow_msdos_and_zero_patch_hygiene() -> None:
     assert "path: ${{ runner.temp }}/watcom-cache" in ci_text
 
 
-def test_cmake_zero_patch_and_certified_auto_win_msvc() -> None:
-    """Verify ``CMakeLists.txt`` pins certified ``auto-win-msvc`` and out-of-tree CST lowering."""
+def test_cmake_zero_patch_and_unpinned_auto_win_msvc() -> None:
+    """Verify ``CMakeLists.txt`` uses unpinned ``auto-win-msvc`` at ``master`` and CST lowering."""
     cmake_text = (REPO_ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
 
     assert "GIT_REPOSITORY https://github.com/SamuelMarks/auto-win-msvc.git" in cmake_text
-    assert re.search(rf"GIT_TAG\s+{CERTIFIED_AUTO_WIN_MSVC_SHA}\b", cmake_text) is not None
-    assert "GIT_REMOTE_UPDATE_STRATEGY CHECKOUT" in cmake_text
+    assert re.search(r"GIT_TAG\s+master\b", cmake_text) is not None
+    assert re.search(r"GIT_TAG\s+[0-9a-fA-F]{40}\b", cmake_text) is None
     assert "../auto-win-msvc/CMakeLists.txt" in cmake_text
     assert "FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC" in cmake_text
 
