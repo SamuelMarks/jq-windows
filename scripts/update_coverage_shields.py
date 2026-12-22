@@ -191,11 +191,13 @@ def update_or_insert_shield(
         Tuple of ``(updated_readme_text, was_modified)``.
     """
     new_badge = build_shield_markdown(badge_alt, badge_label, percentage)
+    lower_words = badge_alt.lower().split(" ")
+    raw_words = badge_alt.split(" ")
     label_variants = (
         rf"(?:{re.escape(badge_label)}|"
-        rf"{re.escape(badge_alt.lower().replace(' ', '_'))}|"
-        rf"{re.escape(badge_alt.lower().replace(' ', '__'))}|"
-        rf"{re.escape(badge_alt.replace(' ', '%20'))})"
+        rf"{re.escape('_'.join(lower_words))}|"
+        rf"{re.escape('__'.join(lower_words))}|"
+        rf"{re.escape('%20'.join(raw_words))})"
     )
     existing_re = re.compile(
         rf"\[?!\[{re.escape(badge_alt)}\]\("

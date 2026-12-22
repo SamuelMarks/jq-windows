@@ -336,10 +336,13 @@ def test_verify_repo_zero_patch_policy_and_cli(
         verify_repo_zero_patch_policy(fake_repo)
     stray_diff.unlink()
 
-    # 4. PATCH_COMMAND or apply_patches in CMakeLists.txt / *.cmake rejected
+    # 4. PATCH_COMMAND, apply_patches, or string(REPLACE in CMakeLists.txt / *.cmake rejected
     helper_cmake = fake_repo / "helper.cmake"
     helper_cmake.write_text("ExternalProject_Add(foo PATCH_COMMAND git apply)\n", encoding="utf-8")
     with pytest.raises(UpstreamImmutabilityError, match="PATCH_COMMAND"):
+        verify_repo_zero_patch_policy(fake_repo)
+    helper_cmake.write_text('string(REPLACE "a" "b" out "${in}")\n', encoding="utf-8")
+    with pytest.raises(UpstreamImmutabilityError, match=r"string\(REPLACE"):
         verify_repo_zero_patch_policy(fake_repo)
     helper_cmake.unlink()
 

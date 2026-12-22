@@ -44,22 +44,46 @@ def test_cmake_zero_patch_and_unpinned_auto_win_msvc() -> None:
     assert "FETCHCONTENT_SOURCE_DIR_AUTO_WIN_MSVC" in cmake_text
 
     assert "AutoWinMsvcTransform.cmake" in cmake_text
+    assert "cmake/GenerateJqHeaders.cmake" in cmake_text
+    assert "jq_generate_build_files(" in cmake_text
     assert "auto_win_msvc_transform_sources(" in cmake_text
     assert "TRANSFORM_HEADERS" in cmake_text
     assert "test_upstream_immutability" in cmake_text
     assert "scripts.verify_upstream_immutability" in cmake_text
 
+    assert "generate_jq_headers" not in cmake_text
     assert "apply_patches" not in cmake_text
     assert "PATCH_COMMAND" not in cmake_text
+    assert "string(REPLACE" not in cmake_text
+    assert "string(REGEX REPLACE" not in cmake_text
     assert "JQ_DOS_COMPAT_SOURCES" not in cmake_text
+    assert 'PASS_REGULAR_EXPRESSION "(^|[\\r\\n])12([\\r\\n]|$)"' in cmake_text
+    assert 'PASS_REGULAR_EXPRESSION "(^|[\\r\\n])1793889045([\\r\\n]|$)"' in cmake_text
+    assert 'FAIL_REGULAR_EXPRESSION "Errno::|Connection refused"' in cmake_text
     assert not (REPO_ROOT / "patches").exists()
     assert not (REPO_ROOT / "scripts" / "apply_patches.py").exists()
+    assert not (REPO_ROOT / "scripts" / "generate_jq_headers.py").exists()
 
 
 def test_precommit_config_forbids_patches() -> None:
-    """Verify ``.pre-commit-config.yaml`` enforces zero-patch and CMake immutability hooks."""
+    """Verify ``.pre-commit-config.yaml`` enforces zero-patch, I386 DOS arch, and immutability."""
     precommit_text = (REPO_ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
 
     assert "id: forbid-patch-and-diff-files" in precommit_text
     assert "id: forbid-cmake-patch-commands" in precommit_text
     assert "scripts.verify_upstream_immutability --repo-root ." in precommit_text
+    assert precommit_text.count("os.environ.setdefault('MSDOS_ARCHS', 'I386')") == 2
+
+
+def test_dos_ctest_emulator_supports_unix_serial_sockets_and_vm_scoped_cache() -> None:
+    """Verify ``jq_ctest_emulator.rb`` handles ``DOS_SERIAL_SOCKET``, port 0, and VM scoping."""
+    emulator_text = (REPO_ROOT / "vagrant" / "dos" / "jq_ctest_emulator.rb").read_text(
+        encoding="utf-8"
+    )
+
+    assert 'ENV["DOS_SERIAL_SOCKET"]' in emulator_text
+    assert "cfg.transport     = :unix_socket" in emulator_text
+    assert "cfg.serial_socket = serial_socket" in emulator_text
+    assert "parsed_port.positive? ? parsed_port : default_port" in emulator_text
+    assert "DOS_UPLOAD_CACHE_FILE" in emulator_text
+    assert '".dos_guest_cache", vm_cache_key' in emulator_text

@@ -28,6 +28,7 @@ FORBIDDEN_UPSTREAM_NAMES = ("jq_patches.stamp",)
 FORBIDDEN_CMAKE_PATTERNS = (
     re.compile(r"\bapply_patches\b"),
     re.compile(r"\bPATCH_COMMAND\b"),
+    re.compile(r"\bstring\s*\(\s*(?:REGEX\s+)?REPLACE\b", re.IGNORECASE),
 )
 IGNORED_REPO_DIR_PREFIXES = (
     ".git",
@@ -70,7 +71,7 @@ def _normalize_tar_path(raw_name: str) -> str:
     Returns:
         Normalized POSIX-style relative path string.
     """
-    cleaned = raw_name.replace("\\", "/")
+    cleaned = "/".join(raw_name.split("\\"))
     while cleaned.startswith("./"):
         cleaned = cleaned[2:]
     cleaned = cleaned.lstrip("/")

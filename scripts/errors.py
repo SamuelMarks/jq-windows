@@ -8,7 +8,6 @@ from enum import Enum
 class ErrorCode(str, Enum):
     """Enumeration of all structured error codes across ``jq-windows`` scripts."""
 
-    BUILTIN_JQ_NOT_FOUND = "BUILTIN_JQ_NOT_FOUND"
     README_NOT_FOUND = "README_NOT_FOUND"
     DOC_COVERAGE_PARSE_ERROR = "DOC_COVERAGE_PARSE_ERROR"
     TEST_COVERAGE_PARSE_ERROR = "TEST_COVERAGE_PARSE_ERROR"
@@ -34,10 +33,6 @@ class JqWindowsError(Exception):
         self.code: ErrorCode = code
         self.message: str = message
         super().__init__(f"[{code.value}] {message}")
-
-
-class HeaderGenerationError(JqWindowsError):
-    """Raised when ``jq`` build-time header or ``builtin.inc`` generation fails."""
 
 
 class CoverageShieldError(JqWindowsError):

@@ -1,10 +1,22 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# CMake CROSSCOMPILING_EMULATOR wrapper for running compiled 32-bit DOS jq.exe
-# inside Microsoft MS-DOS (1.25, 2.0, 4.0) and FreeDOS QEMU/Vagrant guests.
-# Caches uploaded JQ.EXE by SHA-256 and stages complex jq filter expressions
-# via a temporary JQFLT.JQ file so COMMAND.COM does not misinterpret pipes.
+# @file jq_ctest_emulator.rb
+# @brief CMake CROSSCOMPILING_EMULATOR wrapper for running compiled 32-bit DOS
+#   `jq.exe` inside Microsoft MS-DOS (`1.25`, `2.0`, `4.0`) and FreeDOS QEMU/Vagrant
+#   guests over Unix domain serial sockets (`:unix_socket`) or Telnet TCP ports
+#   (`:telnet`).
+#
+# Caches uploaded `JQ.EXE` and `DOS32A.EXE` binaries inside a VM-scoped
+# `.dos_guest_cache/<vm_cache_key>` directory keyed by `DOS_FLAVOR`, `DOS_VERSION`,
+# serial endpoint (`DOS_SERIAL_SOCKET` or `host:port`), and `DOS_UPLOAD_CACHE_FILE`,
+# and stages complex `jq` filter expressions via a temporary `JQFLT.JQ` file (`-f`)
+# so DOS `COMMAND.COM` does not misinterpret pipe (`|`) or quote metacharacters.
+#
+# @param ARGV[0] [String] Path to compiled 32-bit DOS `jq.exe` executable.
+# @param ARGV[1..] [Array<String>] Command-line arguments forwarded to `jq`.
+# @return [Integer] Process exit status (`0` on guest command success, non-zero on
+#   guest error or `DOS/32A` fatal fault).
 
 require "digest"
 require "fileutils"
@@ -12,6 +24,7 @@ require "tempfile"
 
 bento_candidates = [
   ENV["BENTO_LIB_DIR"],
+  (ENV["BENTO_DIR"] && !ENV["BENTO_DIR"].strip.empty?) ? File.join(ENV["BENTO_DIR"].strip, "lib") : nil,
   File.expand_path("../../../bento/lib", __dir__),
   File.expand_path("../../../../bento/lib", __dir__)
 ].compact
@@ -25,20 +38,34 @@ load vagrantfile_p if !defined?(MSDOSOpenWatcomCI) && File.exist?(vagrantfile_p)
 exe_path = ARGV.shift
 abort("Usage: jq_ctest_emulator.rb <dos-exe> [args...]") unless exe_path && File.exist?(exe_path)
 
-bs          = [92].pack("C")
-dos_flavor  = (ENV["DOS_FLAVOR"] || "msdos").downcase
-dos_ver     = ENV["DOS_VERSION"] || (dos_flavor == "msdos" ? "4.0" : "1.3")
-serial_host = ENV["DOS_SERIAL_HOST"] || ENV["MSDOS_SERIAL_HOST"] || ENV["FREEDOS_SERIAL_HOST"] || "127.0.0.1"
-serial_port = (ENV["DOS_SERIAL_PORT"] || ENV["MSDOS_SERIAL_PORT"] || ENV["FREEDOS_SERIAL_PORT"] || (dos_flavor == "msdos" ? "2324" : "2323")).to_i
-is_v4       = (dos_flavor != "msdos") || dos_ver.to_s.start_with?("4")
-cache_dir   = File.join(File.dirname(File.expand_path(exe_path)), ".dos_guest_cache")
+bs            = [92].pack("C")
+dos_flavor    = (ENV["DOS_FLAVOR"] || "msdos").downcase
+dos_ver       = ENV["DOS_VERSION"] || (dos_flavor == "msdos" ? "4.0" : "1.3")
+raw_socket    = ENV["DOS_SERIAL_SOCKET"] || ENV["MSDOS_SERIAL_SOCKET"] || ENV["FREEDOS_SERIAL_SOCKET"]
+serial_socket = (raw_socket && !raw_socket.strip.empty?) ? raw_socket.strip : nil
+use_unix      = !serial_socket.nil?
+serial_host   = ENV["DOS_SERIAL_HOST"] || ENV["MSDOS_SERIAL_HOST"] || ENV["FREEDOS_SERIAL_HOST"] || "127.0.0.1"
+raw_port      = ENV["DOS_SERIAL_PORT"] || ENV["MSDOS_SERIAL_PORT"] || ENV["FREEDOS_SERIAL_PORT"]
+default_port  = dos_flavor == "msdos" ? 2324 : 2323
+parsed_port   = (raw_port && !raw_port.strip.empty?) ? raw_port.to_i : default_port
+serial_port   = parsed_port.positive? ? parsed_port : default_port
+is_v4         = (dos_flavor != "msdos") || dos_ver.to_s.start_with?("4")
+endpoint_id   = serial_socket || "#{serial_host}:#{serial_port}"
+vm_cache_key  = Digest::SHA256.hexdigest("#{dos_flavor}|#{dos_ver}|#{endpoint_id}|#{ENV['DOS_UPLOAD_CACHE_FILE']}")[0, 16]
+cache_dir     = File.join(File.dirname(File.expand_path(exe_path)), ".dos_guest_cache", vm_cache_key)
 FileUtils.mkdir_p(cache_dir)
 
 if dos_flavor == "msdos"
   require "bento/vagrant_msdos"
   cfg = Bento::VagrantMsdos::Config.new
-  cfg.host = serial_host
-  cfg.port = serial_port
+  if use_unix
+    cfg.transport     = :unix_socket
+    cfg.serial_socket = serial_socket
+  else
+    cfg.transport = :telnet
+    cfg.host      = serial_host
+    cfg.port      = serial_port
+  end
   cfg.dos_version = dos_ver
   cfg.finalize!
   vm_s   = Struct.new(:communicator, :guest).new(:msdos, :msdos)
@@ -48,8 +75,14 @@ if dos_flavor == "msdos"
 else
   require "bento/vagrant_freedos"
   cfg = Bento::VagrantFreedos::Config.new
-  cfg.host = serial_host
-  cfg.port = serial_port
+  if use_unix
+    cfg.transport     = :unix_socket
+    cfg.serial_socket = serial_socket
+  else
+    cfg.transport = :telnet
+    cfg.host      = serial_host
+    cfg.port      = serial_port
+  end
   cfg.finalize!
   vm_s   = Struct.new(:communicator, :guest).new(:freedos, :freedos)
   conf_s = Struct.new(:vm, :freedos).new(vm_s, cfg)

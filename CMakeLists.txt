@@ -68,7 +68,6 @@ if(JQ_TARGET_DOS AND NOT CMAKE_SYSTEM_PROCESSOR STREQUAL "I86")
             set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${_dos_flag}")
         endif()
     endforeach()
-    string(REPLACE "-d2" "-d0" CMAKE_C_FLAGS_DEBUG "${CMAKE_C_FLAGS_DEBUG}")
 endif()
 
 # Scope dependency build options locally without mutating user cache variables
@@ -199,6 +198,7 @@ endif()
 # 4. Generate Build-Time Headers & Transform C99 Sources Out-of-Tree
 # -----------------------------------------------------------------------------
 set(JQ_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/jq_generated")
+set(JQ_HEADER_GEN_CMAKE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/GenerateJqHeaders.cmake")
 set(JQ_GENERATED_FILES
     "${JQ_GEN_DIR}/config.h"
     "${JQ_GEN_DIR}/version.h"
@@ -206,29 +206,24 @@ set(JQ_GENERATED_FILES
     "${JQ_GEN_DIR}/builtin.inc"
 )
 
-execute_process(
-    COMMAND "${Python3_EXECUTABLE}" -m scripts.generate_jq_headers
-            "--builtin-jq" "${JQ_SOURCE_DIR}/src/builtin.jq"
-            "--out-dir" "${JQ_GEN_DIR}"
-            "--version" "${PROJECT_VERSION}"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    RESULT_VARIABLE _jq_hdr_rc
+include("${JQ_HEADER_GEN_CMAKE}")
+jq_generate_build_files(
+    BUILTIN_JQ "${JQ_SOURCE_DIR}/src/builtin.jq"
+    OUT_DIR "${JQ_GEN_DIR}"
+    VERSION "${PROJECT_VERSION}"
 )
-if(NOT _jq_hdr_rc EQUAL 0)
-    message(FATAL_ERROR "Failed to generate jq build headers via scripts/generate_jq_headers.py")
-endif()
 
 add_custom_command(
     OUTPUT ${JQ_GENERATED_FILES}
-    COMMAND "${Python3_EXECUTABLE}" -m scripts.generate_jq_headers
-            "--builtin-jq" "${JQ_SOURCE_DIR}/src/builtin.jq"
-            "--out-dir" "${JQ_GEN_DIR}"
-            "--version" "${PROJECT_VERSION}"
+    COMMAND "${CMAKE_COMMAND}"
+            "-DJQ_BUILTIN_JQ=${JQ_SOURCE_DIR}/src/builtin.jq"
+            "-DJQ_OUT_DIR=${JQ_GEN_DIR}"
+            "-DJQ_VERSION=${PROJECT_VERSION}"
+            -P "${JQ_HEADER_GEN_CMAKE}"
     DEPENDS
         "${JQ_SOURCE_DIR}/src/builtin.jq"
-        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/generate_jq_headers.py"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Generating jq headers and builtin.inc"
+        "${JQ_HEADER_GEN_CMAKE}"
+    COMMENT "Generating jq headers and builtin.inc via CMake"
     VERBATIM
 )
 add_custom_target(jq_generated_headers DEPENDS ${JQ_GENERATED_FILES})
@@ -292,6 +287,7 @@ if(CMAKE_C_COMPILER_ID MATCHES "Watcom")
         -ze
         -aa
         "-fi=${JQ_GEN_DIR}/config.h"
+        $<$<AND:$<BOOL:${JQ_TARGET_DOS}>,$<CONFIG:Debug>>:-d0>
     )
     if(JQ_TARGET_DOS)
         target_link_options(jq PRIVATE
@@ -410,17 +406,19 @@ if(BUILD_TESTING)
     add_test(NAME jq_version COMMAND jq --version)
     set_tests_properties(jq_version PROPERTIES
         PASS_REGULAR_EXPRESSION "jq-${PROJECT_VERSION}"
+        FAIL_REGULAR_EXPRESSION "Errno::|Connection refused"
     )
 
     add_test(NAME jq_null_input COMMAND jq -n "{a: 1, b: [2, 3]}")
     set_tests_properties(jq_null_input PROPERTIES
         PASS_REGULAR_EXPRESSION "\"a\": 1"
-        FAIL_REGULAR_EXPRESSION "${_jq_ansi_esc}[[]"
+        FAIL_REGULAR_EXPRESSION "${_jq_ansi_esc}[[]|Errno::|Connection refused"
     )
 
     add_test(NAME jq_math_filter COMMAND jq -n "[1, 2, 3] | map(. * 2) | add")
     set_tests_properties(jq_math_filter PROPERTIES
-        PASS_REGULAR_EXPRESSION "12"
+        PASS_REGULAR_EXPRESSION "(^|[\r\n])12([\r\n]|$)"
+        FAIL_REGULAR_EXPRESSION "Errno::|Connection refused"
     )
 
     add_test(
@@ -435,7 +433,8 @@ if(BUILD_TESTING)
 
     add_test(NAME jq_iso8601_date COMMAND jq -n "1793889045 | todateiso8601 | fromdateiso8601")
     set_tests_properties(jq_iso8601_date PROPERTIES
-        PASS_REGULAR_EXPRESSION "1793889045"
+        PASS_REGULAR_EXPRESSION "(^|[\r\n])1793889045([\r\n]|$)"
+        FAIL_REGULAR_EXPRESSION "Errno::|Connection refused"
     )
 
     add_test(NAME jq_regex_test COMMAND jq -e -n [=[123 | tostring | test("^[0-9]+$")]=])

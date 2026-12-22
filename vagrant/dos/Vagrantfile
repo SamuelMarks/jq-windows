@@ -69,6 +69,9 @@ if defined?(Bento::VagrantMsdos)
 
     # Preserves 32-bit Linear Executables (`LE`/`LX`/`NE`/`PE` such as `JQ.EXE`)
     # intact when uploading to MS-DOS 1.25 while still aligning pure 16-bit MZ headers.
+    #
+    # @param raw_bytes [String] Raw executable byte buffer.
+    # @return [String] Aligned 16-bit MZ or unmodified 32-bit LE/LX/NE/PE byte buffer.
     def align_mz_header_for_dos125(raw_bytes)
       bin = raw_bytes.to_s.b
       if bin.bytesize >= 0x40 && bin.start_with?("MZ".b)
@@ -80,6 +83,9 @@ if defined?(Bento::VagrantMsdos)
       respond_to?(:orig_align_mz_header_for_dos125) ? orig_align_mz_header_for_dos125(bin) : bin
     end
 
+    # Resolves the finalized `Bento::VagrantMsdos::Config` for the active Vagrant machine.
+    #
+    # @return [Bento::VagrantMsdos::Config] Finalized MS-DOS communicator configuration.
     def msdos_config
       cfg =
         if @machine.respond_to?(:config) && @machine.config.respond_to?(:msdos)
@@ -100,6 +106,9 @@ if defined?(Bento::VagrantMsdos)
       cfg
     end
 
+    # Checks whether the MS-DOS guest serial prompt is responsive.
+    #
+    # @return [Boolean] `true` when the guest echoes the readiness sentinel; `false` otherwise.
     def ready?
       output = +""
       code = execute("ECHO ===VAGRANT_PING===", error_check: false, timeout: 4) do |_type, data|
@@ -112,6 +121,10 @@ if defined?(Bento::VagrantMsdos)
       false
     end
 
+    # Polls `ready?` until the MS-DOS guest becomes responsive or `timeout` elapses.
+    #
+    # @param timeout [Numeric] Maximum wait duration in seconds.
+    # @return [Boolean] `true` once ready; `false` if the timeout expires.
     def wait_for_ready(timeout)
       deadline = Time.now + timeout.to_f
       sleep(2.5) if @socket.nil?
@@ -129,7 +142,11 @@ if defined?(Bento::VagrantMsdos)
       end
     end
 
-    # Override `upload_file` to use `SERGET.COM` high-speed raw serial stream decoding
+    # Uploads a host file to the MS-DOS guest using high-speed `SERGET.COM` raw serial streaming.
+    #
+    # @param from [String] Source file path on the host.
+    # @param to [String] Destination file path inside the MS-DOS guest.
+    # @return [void]
     def upload_file(from, to)
       MSDOSOpenWatcomCI.fast_upload_file!(self, from, to)
     end
